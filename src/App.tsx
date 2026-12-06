@@ -11,7 +11,6 @@ import { RouteSearch } from './components/RouteSearch';
 import {
   fetchIncomingClaimsForAuthor,
   getInitialSessionUser,
-  isSupabaseConfigured,
   signOutCampusUser,
   subscribeToAuthChanges,
 } from './lib/supabase';
@@ -149,13 +148,6 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="mx-auto max-w-6xl px-4 pt-4 lg:pl-64 lg:pr-6 lg:pt-6">
-        {!isSupabaseConfigured && (
-          <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-            <span className="font-bold">미리보기 모드:</span>{' '}
-            <code className="font-mono font-semibold">VITE_SUPABASE_URL</code>과{' '}
-            <code className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</code> 환경변수가 설정되면 실제 Supabase DB 및 스토리지와 연동됩니다.
-          </div>
-        )}
 
         {editingItem ? (
           <ItemFormModal

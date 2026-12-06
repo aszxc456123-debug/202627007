@@ -1,11 +1,12 @@
 import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
-import type {
-  CampusUser,
-  ClaimWithItem,
-  ItemCategory,
-  ItemPostType,
-  LostFoundClaim,
-  LostFoundItem,
+import {
+  expandLocationAliases,
+  type CampusUser,
+  type ClaimWithItem,
+  type ItemCategory,
+  type ItemPostType,
+  type LostFoundClaim,
+  type LostFoundItem,
 } from '../types/lostFound';
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
@@ -485,11 +486,12 @@ export async function searchItemsByRoute(
   params: RouteSearchParams
 ): Promise<LostFoundItem[]> {
   const { locations, category = '전체', postType = 'all', afterEventTime } = params;
+  const expandedLocations = locations.length > 0 ? expandLocationAliases(locations) : [];
 
   let localRows = previewItems.filter((item) => item.status === 'active');
-  if (locations.length > 0) {
+  if (expandedLocations.length > 0) {
     localRows = localRows.filter((item) =>
-      (item.locations ?? []).some((loc) => locations.includes(loc))
+      (item.locations ?? []).some((loc) => expandedLocations.includes(loc))
     );
   }
   if (category !== '전체') {
@@ -513,8 +515,8 @@ export async function searchItemsByRoute(
       .eq('status', 'active')
       .order('event_time', { ascending: false });
 
-    if (locations.length > 0) {
-      query = query.overlaps('locations', locations);
+    if (expandedLocations.length > 0) {
+      query = query.overlaps('locations', expandedLocations);
     }
     if (category !== '전체') {
       query = query.eq('category', category);

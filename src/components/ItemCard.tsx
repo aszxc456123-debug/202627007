@@ -1,5 +1,5 @@
 import { MapPin, MessageCircle } from 'lucide-react';
-import { formatRelativeTime, type LostFoundItem } from '../types/lostFound';
+import { formatRelativeTime, getBuildingLabel, type LostFoundItem } from '../types/lostFound';
 import { ItemThumbnail } from './ItemThumbnail';
 
 interface ItemCardProps {
@@ -10,7 +10,9 @@ interface ItemCardProps {
 export function ItemCard({ item, onSelect }: ItemCardProps) {
   const isFound = item.post_type === 'found';
   const locationsText =
-    item.locations && item.locations.length > 0 ? item.locations.join(', ') : '교내';
+    item.locations && item.locations.length > 0
+      ? Array.from(new Set(item.locations.map(getBuildingLabel))).join(', ')
+      : '교내';
 
   return (
     <button

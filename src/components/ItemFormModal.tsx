@@ -7,9 +7,10 @@ import {
   uploadItemPhoto,
 } from '../lib/supabase';
 import {
-  CAMPUS_BUILDINGS,
+  INHA_CAMPUS_FACILITIES,
   ITEM_CATEGORIES,
   STORAGE_METHOD_PRESETS,
+  normalizeBuildingId,
   toDatetimeLocalValue,
   type CampusUser,
   type ItemCategory,
@@ -35,7 +36,9 @@ export function ItemFormModal({
   const [postType, setPostType] = useState<ItemPostType>(editingItem?.post_type ?? 'found');
   const [title, setTitle] = useState(editingItem?.title ?? '');
   const [category, setCategory] = useState<ItemCategory>(editingItem?.category ?? '전자기기');
-  const [locations, setLocations] = useState<string[]>(editingItem?.locations ?? []);
+  const [locations, setLocations] = useState<string[]>(() =>
+    Array.from(new Set((editingItem?.locations ?? []).map(normalizeBuildingId)))
+  );
   const [locationDetail, setLocationDetail] = useState(editingItem?.location_detail ?? '');
   const [eventTime, setEventTime] = useState(
     toDatetimeLocalValue(editingItem?.event_time)
@@ -323,13 +326,13 @@ export function ItemFormModal({
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
-              {CAMPUS_BUILDINGS.map((building) => {
-                const active = locations.includes(building);
+              {INHA_CAMPUS_FACILITIES.map((facility) => {
+                const active = locations.includes(facility.id);
                 return (
                   <button
-                    key={building}
+                    key={facility.id}
                     type="button"
-                    onClick={() => toggleLocation(building)}
+                    onClick={() => toggleLocation(facility.id)}
                     className={`inline-flex min-h-[38px] items-center gap-1 rounded-xl border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                       active
                         ? 'border-[#5B46F6] bg-[#5B46F6] text-white'
@@ -337,7 +340,7 @@ export function ItemFormModal({
                     }`}
                   >
                     {active && <Check size={13} strokeWidth={2.5} />}
-                    <span>{building}</span>
+                    <span>{facility.label}</span>
                   </button>
                 );
               })}
