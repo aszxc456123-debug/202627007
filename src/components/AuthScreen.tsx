@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { ArrowRight, Compass, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import {
   enterGuestBrowseSession,
-  isSupabaseConfigured,
   normalizeItcEmail,
   sendCampusOtp,
   signInWithCampusPassword,
@@ -94,18 +93,6 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             인하공전 재학생을 위한 동선 기반 교내 분실물 찾기
           </p>
         </div>
-
-        {/* Supabase Setup Notice when env vars missing */}
-        {!isSupabaseConfigured && (
-          <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-xs leading-relaxed text-amber-900">
-            <p className="font-semibold">Supabase 환경변수 연결 안내</p>
-            <p className="mt-1 text-amber-800">
-              실제 DB·스토리지 연동을 위해 <code className="font-mono font-semibold">VITE_SUPABASE_URL</code>과{' '}
-              <code className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</code>를 설정해 주세요.
-              설정 전에는 아래 미리보기 체험으로 모든 화면을 확인할 수 있습니다.
-            </p>
-          </div>
-        )}
 
         {/* Auth Card */}
         <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
