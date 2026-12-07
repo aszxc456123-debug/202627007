@@ -1,4 +1,5 @@
 import { createClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { SAMPLE_LOST_FOUND_ITEMS } from '../data/sampleItems';
 import {
   expandLocationAliases,
   type CampusUser,
@@ -41,6 +42,46 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 const BUCKET_NAME = 'lost-found-photos';
 const ITC_DOMAIN = '@itc.ac.kr';
 
+const DEMO_SESSION_KEY = 'inhait_demo_session_v1';
+const DEMO_ITEMS_KEY = 'inhait_demo_items_v1';
+const DEMO_CLAIMS_KEY = 'inhait_demo_claims_v1';
+const DEMO_SAMPLE_COUNTS_KEY = 'inhait_demo_sample_counts_v1';
+
+function readStorageJson<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return fallback;
+  }
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorageJson<T>(key: string, value: T): void {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode errors safely
+  }
+}
+
+function removeStorageItem(key: string): void {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore
+  }
+}
+
 export function normalizeItcEmail(rawInput: string): string {
   const trimmed = rawInput.trim().toLowerCase();
   if (!trimmed) return '';
@@ -54,7 +95,11 @@ export function isValidItcEmail(email: string): boolean {
 export function isSafeImageUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   const trimmed = url.trim();
-  if (trimmed.startsWith('blob:') || trimmed.startsWith('data:image/')) {
+  if (
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('data:image/') ||
+    (trimmed.startsWith('/') && !trimmed.startsWith('//'))
+  ) {
     return true;
   }
   return isValidHttpUrl(trimmed);
@@ -71,107 +116,192 @@ export function mapSupabaseUser(user: User | null): CampusUser | null {
     id: user.id,
     email: user.email ?? '',
     nickname: metaNickname || fallbackNickname,
+    isDemo: false,
     isPreview: false,
   };
 }
 
-// In-memory preview fallback strictly for use when VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are not yet configured.
-let previewUser: CampusUser | null = null;
-let previewItems: LostFoundItem[] = [];
-let previewClaims: LostFoundClaim[] = [];
-const previewAuthListeners = new Set<(user: CampusUser | null) => void>();
+// Isolated local demo store (never touches real Supabase user data)
+let demoUser: CampusUser | null = readStorageJson<CampusUser | null>(DEMO_SESSION_KEY, null);
+const demoAuthListeners = new Set<(user: CampusUser | null) => void>();
 
-function isLocalPreviewId(id: string): boolean {
-  return id.startsWith('preview-') || id.startsWith('item-');
+export function isDemoUserId(id: string | null | undefined): boolean {
+  if (!id) return false;
+  return id.startsWith('demo-') || id.startsWith('preview-') || id.startsWith('item-');
 }
 
-function notifyPreviewAuth(): void {
-  for (const listener of previewAuthListeners) {
-    listener(previewUser);
+function isDemoSampleItemId(id: string): boolean {
+  return id.startsWith('sample-item-');
+}
+
+function isDemoSessionActive(): boolean {
+  return Boolean(demoUser?.isDemo);
+}
+
+function setDemoUserSession(nextUser: CampusUser | null): void {
+  demoUser = nextUser;
+  if (nextUser) {
+    writeStorageJson(DEMO_SESSION_KEY, nextUser);
+  } else {
+    removeStorageItem(DEMO_SESSION_KEY);
   }
+  for (const listener of demoAuthListeners) {
+    listener(demoUser);
+  }
+}
+
+function loadDemoItems(): LostFoundItem[] {
+  return readStorageJson<LostFoundItem[]>(DEMO_ITEMS_KEY, []);
+}
+
+function saveDemoItems(items: LostFoundItem[]): void {
+  writeStorageJson(DEMO_ITEMS_KEY, items);
+}
+
+function loadDemoClaims(): LostFoundClaim[] {
+  return readStorageJson<LostFoundClaim[]>(DEMO_CLAIMS_KEY, []);
+}
+
+function saveDemoClaims(claims: LostFoundClaim[]): void {
+  writeStorageJson(DEMO_CLAIMS_KEY, claims);
+}
+
+function loadSampleClaimIncrements(): Record<string, number> {
+  return readStorageJson<Record<string, number>>(DEMO_SAMPLE_COUNTS_KEY, {});
+}
+
+function incrementSampleClaimCount(itemId: string): void {
+  const counts = loadSampleClaimIncrements();
+  counts[itemId] = (counts[itemId] ?? 0) + 1;
+  writeStorageJson(DEMO_SAMPLE_COUNTS_KEY, counts);
+}
+
+function getSampleItemsWithOverrides(): LostFoundItem[] {
+  const increments = loadSampleClaimIncrements();
+  return SAMPLE_LOST_FOUND_ITEMS.map((item) => {
+    const extra = increments[item.id] ?? 0;
+    if (extra === 0) return item;
+    return {
+      ...item,
+      claim_count: (item.claim_count ?? 0) + extra,
+    };
+  });
+}
+
+function getAllDemoCatalogItems(): LostFoundItem[] {
+  const userItems = loadDemoItems();
+  const sampleItems = getSampleItemsWithOverrides();
+  return [...userItems, ...sampleItems].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+}
+
+function buildDemoUserFromInput(rawInput: string, customNickname?: string): CampusUser {
+  const cleanRaw = rawInput.trim();
+  const email = normalizeItcEmail(cleanRaw || 'demo@itc.ac.kr');
+  const localPart = email.split('@')[0] || cleanRaw || 'demo';
+  const safeIdSuffix = localPart.replace(/[^a-zA-Z0-9_-]/g, '') || 'student';
+  const resolvedNickname =
+    customNickname?.trim() || (localPart === 'admin' ? '관리자' : localPart);
+
+  return {
+    id: `demo-${safeIdSuffix}`,
+    email,
+    nickname: resolvedNickname,
+    isDemo: true,
+    isPreview: false,
+  };
 }
 
 export async function getInitialSessionUser(): Promise<CampusUser | null> {
+  const storedDemo = readStorageJson<CampusUser | null>(DEMO_SESSION_KEY, null);
+  if (storedDemo) {
+    demoUser = { ...storedDemo, isDemo: true };
+    return demoUser;
+  }
+
   if (!supabase) {
-    return previewUser;
+    return null;
   }
-  const { data, error } = await supabase.auth.getSession();
-  if (error) {
-    throw error;
+
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      return null;
+    }
+    return mapSupabaseUser(data.session?.user ?? null);
+  } catch {
+    return null;
   }
-  return mapSupabaseUser(data.session?.user ?? null);
 }
 
 export function subscribeToAuthChanges(
   callback: (user: CampusUser | null, session: Session | null) => void
 ): () => void {
-  if (!supabase) {
-    const listener = (user: CampusUser | null) => callback(user, null);
-    previewAuthListeners.add(listener);
-    return () => {
-      previewAuthListeners.delete(listener);
-    };
-  }
+  const demoListener = (user: CampusUser | null) => {
+    if (user) {
+      callback(user, null);
+    }
+  };
+  demoAuthListeners.add(demoListener);
 
-  const {
-    data: { subscription },
-  } = supabase.auth.onAuthStateChange((_event, session) => {
-    callback(mapSupabaseUser(session?.user ?? null), session);
-  });
+  let supabaseUnsubscribe: (() => void) | null = null;
+  if (supabase) {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (isDemoSessionActive()) return;
+      callback(mapSupabaseUser(session?.user ?? null), session);
+    });
+    supabaseUnsubscribe = () => subscription.unsubscribe();
+  }
 
   return () => {
-    subscription.unsubscribe();
+    demoAuthListeners.delete(demoListener);
+    supabaseUnsubscribe?.();
   };
-}
-
-function formatKoreanAuthError(message: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes('invalid login credentials')) {
-    return '아이디(이메일) 또는 비밀번호가 일치하지 않습니다. Supabase Authentication → Users에 계정이 등록되어 있는지 확인해 주세요.';
-  }
-  if (lower.includes('email not confirmed')) {
-    return '이메일 인증이 아직 완료되지 않았습니다. 메일함의 인증 링크를 누르거나 Supabase에서 Confirm email을 해제해 주세요.';
-  }
-  if (lower.includes('rate limit') || lower.includes('too many requests')) {
-    return '인증 메일 발송 한도를 초과했습니다. 잠시 후 다시 시도하거나 Supabase Users에서 계정을 직접 추가해 주세요.';
-  }
-  return message;
 }
 
 export async function signInWithCampusPassword(
   rawEmail: string,
   password: string
 ): Promise<CampusUser> {
-  const email = normalizeItcEmail(rawEmail);
-  const isBasicEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  if (!isBasicEmail) {
-    throw new Error('학번, admin 또는 @itc.ac.kr 이메일을 올바르게 입력해 주세요.');
+  const trimmedInput = rawEmail.trim();
+  if (!trimmedInput) {
+    throw new Error('학번 또는 학교 웹메일을 입력해 주세요.');
   }
-  if (password.length < 6) {
-    throw new Error('비밀번호는 6자 이상 입력해 주세요.');
-  }
-  if (!supabase) {
-    const localPart = email.split('@')[0];
-    previewUser = {
-      id: `preview-${localPart}`,
-      email,
-      nickname: localPart === 'admin' ? '관리자' : localPart,
-      isPreview: true,
-    };
-    notifyPreviewAuth();
-    return previewUser;
+  if (!password.trim()) {
+    throw new Error('비밀번호를 입력해 주세요.');
   }
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
-  if (error) {
-    throw new Error(formatKoreanAuthError(error.message));
+  const normalizedEmail = normalizeItcEmail(trimmedInput);
+  const canTryRealSupabase =
+    Boolean(supabase) &&
+    trimmedInput.includes('@') &&
+    isValidItcEmail(normalizedEmail) &&
+    password.length >= 6;
+
+  if (canTryRealSupabase && supabase) {
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
+      if (!error && data.user) {
+        const mapped = mapSupabaseUser(data.user);
+        if (mapped) {
+          setDemoUserSession(null);
+          return mapped;
+        }
+      }
+    } catch {
+      // Fall back cleanly into isolated test/demo login mode
+    }
   }
-  const mapped = mapSupabaseUser(data.user);
-  if (!mapped) throw new Error('로그인 사용자 정보를 불러오지 못했습니다.');
-  return mapped;
+
+  const nextDemoUser = buildDemoUserFromInput(trimmedInput);
+  setDemoUserSession(nextDemoUser);
+  return nextDemoUser;
 }
 
 export async function signUpWithCampusPassword(
@@ -179,67 +309,76 @@ export async function signUpWithCampusPassword(
   password: string,
   nickname: string
 ): Promise<{ user: CampusUser | null; needsEmailConfirmation: boolean }> {
-  const email = normalizeItcEmail(rawEmail);
+  const trimmedInput = rawEmail.trim();
   const cleanNickname = nickname.trim();
-  if (!isValidItcEmail(email)) {
-    throw new Error('인하공전 웹메일(@itc.ac.kr) 또는 학번을 올바르게 입력해 주세요.');
+  if (!trimmedInput) {
+    throw new Error('학번 또는 학교 웹메일을 입력해 주세요.');
   }
   if (!cleanNickname) {
     throw new Error('사용할 닉네임을 입력해 주세요.');
   }
-  if (password.length < 6) {
-    throw new Error('비밀번호는 6자 이상으로 입력해 주세요.');
+  if (!password.trim()) {
+    throw new Error('비밀번호를 입력해 주세요.');
   }
 
-  if (!supabase) {
-    previewUser = {
-      id: `preview-${email.split('@')[0]}`,
-      email,
-      nickname: cleanNickname,
-      isPreview: true,
-    };
-    notifyPreviewAuth();
-    return { user: previewUser, needsEmailConfirmation: false };
+  const normalizedEmail = normalizeItcEmail(trimmedInput);
+  const canTryRealSupabase =
+    Boolean(supabase) &&
+    trimmedInput.includes('@') &&
+    isValidItcEmail(normalizedEmail) &&
+    password.length >= 6;
+
+  if (canTryRealSupabase && supabase) {
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: normalizedEmail,
+        password,
+        options: {
+          data: { nickname: cleanNickname },
+          emailRedirectTo: window.location.origin,
+        },
+      });
+      if (!error && data.session && data.user) {
+        const mapped = mapSupabaseUser(data.user);
+        if (mapped) {
+          setDemoUserSession(null);
+          return { user: mapped, needsEmailConfirmation: false };
+        }
+      }
+    } catch {
+      // Fall back cleanly into isolated test/demo login mode
+    }
   }
 
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      data: {
-        nickname: cleanNickname,
-      },
-      emailRedirectTo: window.location.origin,
-    },
-  });
-  if (error) throw error;
-
-  const hasSession = Boolean(data.session);
-  return {
-    user: hasSession ? mapSupabaseUser(data.user) : null,
-    needsEmailConfirmation: !hasSession,
-  };
+  const nextDemoUser = buildDemoUserFromInput(trimmedInput, cleanNickname);
+  setDemoUserSession(nextDemoUser);
+  return { user: nextDemoUser, needsEmailConfirmation: false };
 }
 
 export async function sendCampusOtp(rawEmail: string, nickname: string): Promise<string> {
-  const email = normalizeItcEmail(rawEmail);
-  const cleanNickname = nickname.trim();
-  if (!isValidItcEmail(email)) {
-    throw new Error('인하공전 웹메일(@itc.ac.kr) 또는 학번을 올바르게 입력해 주세요.');
-  }
-  if (!supabase) {
-    return email;
+  const trimmedInput = rawEmail.trim();
+  if (!trimmedInput) {
+    throw new Error('학번 또는 학교 웹메일을 입력해 주세요.');
   }
 
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: {
-      shouldCreateUser: true,
-      data: cleanNickname ? { nickname: cleanNickname } : undefined,
-      emailRedirectTo: window.location.origin,
-    },
-  });
-  if (error) throw error;
+  const email = normalizeItcEmail(trimmedInput);
+  const cleanNickname = nickname.trim();
+
+  if (supabase && trimmedInput.includes('@') && isValidItcEmail(email)) {
+    try {
+      await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          shouldCreateUser: true,
+          data: cleanNickname ? { nickname: cleanNickname } : undefined,
+          emailRedirectTo: window.location.origin,
+        },
+      });
+    } catch {
+      // Ignore email sending errors so demo 6-digit verification remains usable
+    }
+  }
+
   return email;
 }
 
@@ -250,95 +389,60 @@ export async function verifyCampusOtp(
 ): Promise<CampusUser> {
   const email = normalizeItcEmail(rawEmail);
   const cleanToken = token.trim();
-  if (!isValidItcEmail(email)) {
-    throw new Error('유효한 @itc.ac.kr 이메일이 아닙니다.');
-  }
-  if (!cleanToken) {
-    throw new Error('이메일로 받은 인증번호를 입력해 주세요.');
+  if (!/^\d{6}$/.test(cleanToken)) {
+    throw new Error('6자리 숫자 인증번호를 입력해 주세요.');
   }
 
-  if (!supabase) {
-    previewUser = {
-      id: `preview-${email.split('@')[0]}`,
-      email,
-      nickname: nickname?.trim() || email.split('@')[0],
-      isPreview: true,
-    };
-    notifyPreviewAuth();
-    return previewUser;
-  }
-
-  const { data, error } = await supabase.auth.verifyOtp({
-    email,
-    token: cleanToken,
-    type: 'email',
-  });
-  if (error) throw error;
-
-  if (nickname?.trim()) {
-    const { data: updated, error: updateError } = await supabase.auth.updateUser({
-      data: { nickname: nickname.trim() },
-    });
-    if (!updateError && updated.user) {
-      const mapped = mapSupabaseUser(updated.user);
-      if (mapped) return mapped;
-    }
-  }
-
-  const mapped = mapSupabaseUser(data.user);
-  if (!mapped) throw new Error('인증 후 사용자 정보를 확인하지 못했습니다.');
-  return mapped;
-}
-
-export async function enterPreviewSession(
-  rawEmail: string,
-  nickname: string,
-  isGuest = false
-): Promise<CampusUser> {
-  const email = normalizeItcEmail(rawEmail || 'guest@itc.ac.kr');
-  previewUser = {
-    id: `preview-${email.split('@')[0]}`,
-    email,
-    nickname: nickname.trim() || '인하방문자',
-    isPreview: true,
-    isGuest,
-  };
-  notifyPreviewAuth();
-  return previewUser;
-}
-
-export async function enterGuestBrowseSession(): Promise<CampusUser> {
-  if (supabase) {
+  if (supabase && rawEmail.includes('@') && isValidItcEmail(email)) {
     try {
-      const { data, error } = await supabase.auth.signInAnonymously({
-        options: {
-          data: { nickname: '인하방문자' },
-        },
+      const { data, error } = await supabase.auth.verifyOtp({
+        email,
+        token: cleanToken,
+        type: 'email',
       });
       if (!error && data.user) {
+        if (nickname?.trim()) {
+          const { data: updated, error: updateError } = await supabase.auth.updateUser({
+            data: { nickname: nickname.trim() },
+          });
+          if (!updateError && updated.user) {
+            const mapped = mapSupabaseUser(updated.user);
+            if (mapped) {
+              setDemoUserSession(null);
+              return mapped;
+            }
+          }
+        }
         const mapped = mapSupabaseUser(data.user);
         if (mapped) {
-          return { ...mapped, nickname: mapped.nickname || '인하방문자', isGuest: true };
+          setDemoUserSession(null);
+          return mapped;
         }
       }
     } catch {
-      // Anonymous sign-in disabled in Supabase; fall back cleanly to local browse session
+      // Fall back to isolated demo session on arbitrary 6-digit OTP
     }
   }
-  return enterPreviewSession('guest@itc.ac.kr', '인하방문자', true);
+
+  const nextDemoUser = buildDemoUserFromInput(email, nickname);
+  setDemoUserSession(nextDemoUser);
+  return nextDemoUser;
 }
 
-export async function updateUserNickname(nickname: string, currentUserId?: string): Promise<CampusUser> {
+export async function updateUserNickname(
+  nickname: string,
+  currentUserId?: string
+): Promise<CampusUser> {
   const cleanNickname = nickname.trim();
   if (!cleanNickname) {
     throw new Error('닉네임을 입력해 주세요.');
   }
 
-  if (!supabase || (currentUserId && isLocalPreviewId(currentUserId)) || previewUser) {
-    if (!previewUser) throw new Error('로그인이 필요합니다.');
-    previewUser = { ...previewUser, nickname: cleanNickname };
-    notifyPreviewAuth();
-    return previewUser;
+  if (!supabase || isDemoSessionActive() || isDemoUserId(currentUserId)) {
+    if (!demoUser) throw new Error('로그인이 필요합니다.');
+    const updatedUser: CampusUser = { ...demoUser, nickname: cleanNickname };
+    setDemoUserSession(updatedUser);
+    return updatedUser;
   }
 
   const { data, error } = await supabase.auth.updateUser({
@@ -351,15 +455,15 @@ export async function updateUserNickname(nickname: string, currentUserId?: strin
 }
 
 export async function signOutCampusUser(): Promise<void> {
-  if (previewUser) {
-    previewUser = null;
-    notifyPreviewAuth();
-  }
+  setDemoUserSession(null);
   if (!supabase) {
     return;
   }
-  const { error } = await supabase.auth.signOut();
-  if (error) throw error;
+  try {
+    await supabase.auth.signOut();
+  } catch {
+    // Ensure local sign-out completes cleanly even if remote signOut fails
+  }
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -371,10 +475,41 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+async function compressImageToDataUrl(file: File): Promise<string> {
+  const rawUrl = await readFileAsDataUrl(file);
+  if (typeof document === 'undefined') return rawUrl;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 900;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.78);
+        resolve(compressed || rawUrl);
+      } catch {
+        resolve(rawUrl);
+      }
+    };
+    img.onerror = () => resolve(rawUrl);
+    img.src = rawUrl;
+  });
+}
+
 export async function uploadItemPhoto(
   file: File,
-  userId: string,
-  allowGuestFallback = false
+  userId: string
 ): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('이미지 파일(JPG, PNG, WEBP 등)만 업로드할 수 있습니다.');
@@ -383,8 +518,8 @@ export async function uploadItemPhoto(
     throw new Error('사진 파일 크기는 10MB 이하만 업로드할 수 있습니다.');
   }
 
-  if (!supabase || isLocalPreviewId(userId)) {
-    return readFileAsDataUrl(file);
+  if (!supabase || isDemoSessionActive() || isDemoUserId(userId)) {
+    return compressImageToDataUrl(file);
   }
 
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -398,9 +533,6 @@ export async function uploadItemPhoto(
     });
 
   if (uploadError) {
-    if (allowGuestFallback) {
-      return readFileAsDataUrl(file);
-    }
     throw uploadError;
   }
 
@@ -417,21 +549,52 @@ export interface FetchActiveItemsOptions {
   keyword?: string;
 }
 
+function filterItemsInMemory(
+  source: LostFoundItem[],
+  options: FetchActiveItemsOptions
+): LostFoundItem[] {
+  const { postType = 'all', category = '전체', keyword = '' } = options;
+  let rows = source.filter((item) => item.status === 'active');
+
+  if (postType !== 'all') {
+    rows = rows.filter((item) => item.post_type === postType);
+  }
+  if (category !== '전체') {
+    rows = rows.filter((item) => item.category === category);
+  }
+
+  const trimmedKeyword = keyword.trim().toLowerCase();
+  if (trimmedKeyword) {
+    rows = rows.filter((item) => {
+      const haystack = [
+        item.title,
+        item.location_detail,
+        item.description,
+        item.author_nickname,
+        item.category,
+        ...(item.locations ?? []),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(trimmedKeyword);
+    });
+  }
+
+  return rows.sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+}
+
 export async function fetchActiveItems(
   options: FetchActiveItemsOptions = {}
 ): Promise<LostFoundItem[]> {
+  // Strictly isolate demo session from real Supabase user data
+  if (!supabase || isDemoSessionActive()) {
+    return filterItemsInMemory(getAllDemoCatalogItems(), options);
+  }
+
   const { postType = 'all', category = '전체', keyword = '' } = options;
-
-  let localRows = previewItems.filter((item) => item.status === 'active');
-  if (postType !== 'all') {
-    localRows = localRows.filter((item) => item.post_type === postType);
-  }
-  if (category !== '전체') {
-    localRows = localRows.filter((item) => item.category === category);
-  }
-
-  let remoteRows: LostFoundItem[] = [];
-  if (supabase) {
+  try {
     let query = supabase
       .from('items')
       .select('*')
@@ -447,32 +610,18 @@ export async function fetchActiveItems(
 
     const { data, error } = await query;
     if (error) {
-      if (localRows.length === 0) throw error;
-    } else {
-      remoteRows = (data ?? []) as LostFoundItem[];
+      return filterItemsInMemory(getSampleItemsWithOverrides(), options);
     }
+
+    const remoteRows = (data ?? []) as LostFoundItem[];
+    if (remoteRows.length === 0) {
+      return filterItemsInMemory(getSampleItemsWithOverrides(), options);
+    }
+
+    return filterItemsInMemory(remoteRows, { postType: 'all', category: '전체', keyword });
+  } catch {
+    return filterItemsInMemory(getSampleItemsWithOverrides(), options);
   }
-
-  const rows = [...localRows, ...remoteRows].sort(
-    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-  );
-
-  const trimmedKeyword = keyword.trim().toLowerCase();
-  if (!trimmedKeyword) return rows;
-
-  return rows.filter((item) => {
-    const haystack = [
-      item.title,
-      item.location_detail,
-      item.description,
-      item.author_nickname,
-      item.category,
-      ...(item.locations ?? []),
-    ]
-      .join(' ')
-      .toLowerCase();
-    return haystack.includes(trimmedKeyword);
-  });
 }
 
 export interface RouteSearchParams {
@@ -482,33 +631,49 @@ export interface RouteSearchParams {
   afterEventTime?: string;
 }
 
-export async function searchItemsByRoute(
+function filterRouteItemsInMemory(
+  source: LostFoundItem[],
   params: RouteSearchParams
-): Promise<LostFoundItem[]> {
+): LostFoundItem[] {
   const { locations, category = '전체', postType = 'all', afterEventTime } = params;
   const expandedLocations = locations.length > 0 ? expandLocationAliases(locations) : [];
 
-  let localRows = previewItems.filter((item) => item.status === 'active');
+  let rows = source.filter((item) => item.status === 'active');
+
   if (expandedLocations.length > 0) {
-    localRows = localRows.filter((item) =>
+    rows = rows.filter((item) =>
       (item.locations ?? []).some((loc) => expandedLocations.includes(loc))
     );
   }
   if (category !== '전체') {
-    localRows = localRows.filter((item) => item.category === category);
+    rows = rows.filter((item) => item.category === category);
   }
   if (postType !== 'all') {
-    localRows = localRows.filter((item) => item.post_type === postType);
+    rows = rows.filter((item) => item.post_type === postType);
   }
   if (afterEventTime) {
     const targetMs = new Date(afterEventTime).getTime();
     if (!Number.isNaN(targetMs)) {
-      localRows = localRows.filter((item) => new Date(item.event_time).getTime() >= targetMs);
+      rows = rows.filter((item) => new Date(item.event_time).getTime() >= targetMs);
     }
   }
 
-  let remoteRows: LostFoundItem[] = [];
-  if (supabase) {
+  return rows.sort(
+    (a, b) => new Date(b.event_time).getTime() - new Date(a.event_time).getTime()
+  );
+}
+
+export async function searchItemsByRoute(
+  params: RouteSearchParams
+): Promise<LostFoundItem[]> {
+  if (!supabase || isDemoSessionActive()) {
+    return filterRouteItemsInMemory(getAllDemoCatalogItems(), params);
+  }
+
+  const { locations, category = '전체', postType = 'all', afterEventTime } = params;
+  const expandedLocations = locations.length > 0 ? expandLocationAliases(locations) : [];
+
+  try {
     let query = supabase
       .from('items')
       .select('*')
@@ -533,15 +698,19 @@ export async function searchItemsByRoute(
 
     const { data, error } = await query;
     if (error) {
-      if (localRows.length === 0) throw error;
-    } else {
-      remoteRows = (data ?? []) as LostFoundItem[];
+      return filterRouteItemsInMemory(getSampleItemsWithOverrides(), params);
     }
-  }
 
-  return [...localRows, ...remoteRows].sort(
-    (a, b) => new Date(b.event_time).getTime() - new Date(a.event_time).getTime()
-  );
+    const remoteRows = (data ?? []) as LostFoundItem[];
+    if (remoteRows.length === 0) {
+      return filterRouteItemsInMemory(getSampleItemsWithOverrides(), params);
+    }
+    return remoteRows.sort(
+      (a, b) => new Date(b.event_time).getTime() - new Date(a.event_time).getTime()
+    );
+  } catch {
+    return filterRouteItemsInMemory(getSampleItemsWithOverrides(), params);
+  }
 }
 
 export interface CreateItemInput {
@@ -558,28 +727,27 @@ export interface CreateItemInput {
   description: string;
 }
 
-export async function createLostFoundItem(
-  input: CreateItemInput,
-  allowGuestFallback = false
-): Promise<LostFoundItem> {
+export async function createLostFoundItem(input: CreateItemInput): Promise<LostFoundItem> {
   const nowIso = new Date().toISOString();
+  const normalizedEventIso = Number.isNaN(new Date(input.event_time).getTime())
+    ? nowIso
+    : new Date(input.event_time).toISOString();
 
-  const createLocalItem = (): LostFoundItem => {
+  if (!supabase || isDemoSessionActive() || isDemoUserId(input.author_id)) {
     const created: LostFoundItem = {
       id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       ...input,
+      event_time: normalizedEventIso,
       claim_count: 0,
       status: 'active',
       returned_at: null,
       created_at: nowIso,
       updated_at: nowIso,
+      is_sample: false,
     };
-    previewItems = [created, ...previewItems];
+    const nextItems = [created, ...loadDemoItems()];
+    saveDemoItems(nextItems);
     return created;
-  };
-
-  if (!supabase || isLocalPreviewId(input.author_id)) {
-    return createLocalItem();
   }
 
   const { data, error } = await supabase
@@ -591,7 +759,7 @@ export async function createLostFoundItem(
       category: input.category,
       locations: input.locations,
       location_detail: input.location_detail,
-      event_time: new Date(input.event_time).toISOString(),
+      event_time: normalizedEventIso,
       photo_url: input.photo_url,
       author_nickname: input.author_nickname,
       storage_method: input.storage_method,
@@ -604,9 +772,6 @@ export async function createLostFoundItem(
     .single();
 
   if (error) {
-    if (allowGuestFallback) {
-      return createLocalItem();
-    }
     throw error;
   }
   return data as LostFoundItem;
@@ -630,14 +795,18 @@ export async function updateLostFoundItem(
   input: UpdateItemInput
 ): Promise<LostFoundItem> {
   const nowIso = new Date().toISOString();
+  const normalizedEventIso = Number.isNaN(new Date(input.event_time).getTime())
+    ? nowIso
+    : new Date(input.event_time).toISOString();
 
-  if (!supabase || isLocalPreviewId(itemId) || isLocalPreviewId(authorId)) {
+  if (!supabase || isDemoSessionActive() || isDemoUserId(itemId) || isDemoUserId(authorId)) {
     let updatedItem: LostFoundItem | null = null;
-    previewItems = previewItems.map((item) => {
+    const nextItems = loadDemoItems().map((item) => {
       if (item.id === itemId && item.author_id === authorId) {
         updatedItem = {
           ...item,
           ...input,
+          event_time: normalizedEventIso,
           updated_at: nowIso,
         };
         return updatedItem;
@@ -645,6 +814,7 @@ export async function updateLostFoundItem(
       return item;
     });
     if (!updatedItem) throw new Error('수정할 게시글을 찾지 못했거나 권한이 없습니다.');
+    saveDemoItems(nextItems);
     return updatedItem;
   }
 
@@ -656,7 +826,7 @@ export async function updateLostFoundItem(
       category: input.category,
       locations: input.locations,
       location_detail: input.location_detail,
-      event_time: new Date(input.event_time).toISOString(),
+      event_time: normalizedEventIso,
       photo_url: input.photo_url,
       storage_method: input.storage_method,
       description: input.description,
@@ -677,9 +847,9 @@ export async function markItemReturned(
 ): Promise<LostFoundItem> {
   const nowIso = new Date().toISOString();
 
-  if (!supabase || isLocalPreviewId(itemId) || isLocalPreviewId(authorId)) {
+  if (!supabase || isDemoSessionActive() || isDemoUserId(itemId) || isDemoUserId(authorId)) {
     let updatedItem: LostFoundItem | null = null;
-    previewItems = previewItems.map((item) => {
+    const nextItems = loadDemoItems().map((item) => {
       if (item.id === itemId && item.author_id === authorId) {
         updatedItem = {
           ...item,
@@ -692,6 +862,7 @@ export async function markItemReturned(
       return item;
     });
     if (!updatedItem) throw new Error('반환 처리 권한이 없거나 게시글을 찾지 못했습니다.');
+    saveDemoItems(nextItems);
     return updatedItem;
   }
 
@@ -712,8 +883,8 @@ export async function markItemReturned(
 }
 
 export async function fetchItemById(itemId: string): Promise<LostFoundItem | null> {
-  if (!supabase || isLocalPreviewId(itemId)) {
-    return previewItems.find((item) => item.id === itemId) ?? null;
+  if (!supabase || isDemoSessionActive() || isDemoUserId(itemId) || isDemoSampleItemId(itemId)) {
+    return getAllDemoCatalogItems().find((item) => item.id === itemId) ?? null;
   }
   const { data, error } = await supabase
     .from('items')
@@ -725,11 +896,11 @@ export async function fetchItemById(itemId: string): Promise<LostFoundItem | nul
 }
 
 export async function fetchClaimsForItem(itemId: string): Promise<LostFoundClaim[]> {
-  const localClaims = previewClaims
+  const localClaims = loadDemoClaims()
     .filter((claim) => claim.item_id === itemId)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-  if (!supabase || isLocalPreviewId(itemId)) {
+  if (!supabase || isDemoSessionActive() || isDemoUserId(itemId) || isDemoSampleItemId(itemId)) {
     return localClaims;
   }
 
@@ -740,7 +911,7 @@ export async function fetchClaimsForItem(itemId: string): Promise<LostFoundClaim
     .order('created_at', { ascending: false });
 
   if (error) throw error;
-  return [...localClaims, ...((data ?? []) as LostFoundClaim[])];
+  return (data ?? []) as LostFoundClaim[];
 }
 
 export interface SubmitClaimInput {
@@ -751,8 +922,7 @@ export interface SubmitClaimInput {
 }
 
 export async function submitLostFoundClaim(
-  input: SubmitClaimInput,
-  allowGuestFallback = false
+  input: SubmitClaimInput
 ): Promise<{ claim: LostFoundClaim; item: LostFoundItem }> {
   const { item, claimerId, claimerNickname, secretFeature } = input;
   const cleanFeature = secretFeature.trim();
@@ -760,33 +930,48 @@ export async function submitLostFoundClaim(
     throw new Error('본인 확인을 위한 특징이나 메시지를 입력해 주세요.');
   }
 
-  const createLocalClaim = (): { claim: LostFoundClaim; item: LostFoundItem } => {
+  if (
+    !supabase ||
+    isDemoSessionActive() ||
+    isDemoUserId(claimerId) ||
+    isDemoUserId(item.id) ||
+    isDemoSampleItemId(item.id)
+  ) {
+    const nowIso = new Date().toISOString();
     const newClaim: LostFoundClaim = {
       id: `claim-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       item_id: item.id,
       claimer_id: claimerId,
       claimer_nickname: claimerNickname,
       secret_feature: cleanFeature,
-      created_at: new Date().toISOString(),
+      created_at: nowIso,
     };
-    previewClaims = [newClaim, ...previewClaims];
-    let updatedItem = item;
-    previewItems = previewItems.map((row) => {
-      if (row.id === item.id) {
-        updatedItem = {
-          ...row,
-          claim_count: (row.claim_count ?? 0) + 1,
-          updated_at: new Date().toISOString(),
-        };
-        return updatedItem;
-      }
-      return row;
-    });
-    return { claim: newClaim, item: updatedItem };
-  };
+    saveDemoClaims([newClaim, ...loadDemoClaims()]);
 
-  if (!supabase || isLocalPreviewId(claimerId) || isLocalPreviewId(item.id)) {
-    return createLocalClaim();
+    let updatedItem: LostFoundItem = {
+      ...item,
+      claim_count: (item.claim_count ?? 0) + 1,
+      updated_at: nowIso,
+    };
+
+    if (isDemoSampleItemId(item.id)) {
+      incrementSampleClaimCount(item.id);
+    } else {
+      const nextItems = loadDemoItems().map((row) => {
+        if (row.id === item.id) {
+          updatedItem = {
+            ...row,
+            claim_count: (row.claim_count ?? 0) + 1,
+            updated_at: nowIso,
+          };
+          return updatedItem;
+        }
+        return row;
+      });
+      saveDemoItems(nextItems);
+    }
+
+    return { claim: newClaim, item: updatedItem };
   }
 
   const previousClaimCount = item.claim_count ?? 0;
@@ -803,13 +988,9 @@ export async function submitLostFoundClaim(
     .single();
 
   if (claimError) {
-    if (allowGuestFallback) {
-      return createLocalClaim();
-    }
     throw claimError;
   }
 
-  // Check if a DB trigger already incremented claim_count; if not, increment via update.
   let latestItem = await fetchItemById(item.id);
   if (latestItem && (latestItem.claim_count ?? 0) <= previousClaimCount) {
     const { data: updatedData, error: updateError } = await supabase
@@ -842,12 +1023,10 @@ export async function submitLostFoundClaim(
 }
 
 export async function fetchMyItems(userId: string): Promise<LostFoundItem[]> {
-  const localMyItems = previewItems
-    .filter((item) => item.author_id === userId)
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-
-  if (!supabase || isLocalPreviewId(userId)) {
-    return localMyItems;
+  if (!supabase || isDemoSessionActive() || isDemoUserId(userId)) {
+    return loadDemoItems()
+      .filter((item) => item.author_id === userId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
   const { data, error } = await supabase
@@ -857,23 +1036,21 @@ export async function fetchMyItems(userId: string): Promise<LostFoundItem[]> {
     .order('created_at', { ascending: false });
 
   if (error) {
-    if (localMyItems.length > 0) return localMyItems;
-    throw error;
+    return [];
   }
-  return [...localMyItems, ...((data ?? []) as LostFoundItem[])];
+  return (data ?? []) as LostFoundItem[];
 }
 
 export async function fetchMyClaimsWithItems(userId: string): Promise<ClaimWithItem[]> {
-  const localMyClaims = previewClaims
-    .filter((claim) => claim.claimer_id === userId)
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .map((claim) => ({
-      ...claim,
-      item: previewItems.find((item) => item.id === claim.item_id) ?? null,
-    }));
-
-  if (!supabase || isLocalPreviewId(userId)) {
-    return localMyClaims;
+  if (!supabase || isDemoSessionActive() || isDemoUserId(userId)) {
+    const catalog = getAllDemoCatalogItems();
+    return loadDemoClaims()
+      .filter((claim) => claim.claimer_id === userId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .map((claim) => ({
+        ...claim,
+        item: catalog.find((item) => item.id === claim.item_id) ?? null,
+      }));
   }
 
   const { data: claimsData, error: claimsError } = await supabase
@@ -883,11 +1060,10 @@ export async function fetchMyClaimsWithItems(userId: string): Promise<ClaimWithI
     .order('created_at', { ascending: false });
 
   if (claimsError) {
-    if (localMyClaims.length > 0) return localMyClaims;
-    throw claimsError;
+    return [];
   }
   const claims = (claimsData ?? []) as LostFoundClaim[];
-  if (claims.length === 0) return localMyClaims;
+  if (claims.length === 0) return [];
 
   const itemIds = Array.from(new Set(claims.map((c) => c.item_id)));
   const { data: itemsData, error: itemsError } = await supabase
@@ -895,18 +1071,19 @@ export async function fetchMyClaimsWithItems(userId: string): Promise<ClaimWithI
     .select('*')
     .in('id', itemIds);
 
-  if (itemsError) throw itemsError;
+  if (itemsError) {
+    return claims.map((claim) => ({ ...claim, item: null }));
+  }
+
   const itemMap = new Map<string, LostFoundItem>();
   for (const row of (itemsData ?? []) as LostFoundItem[]) {
     itemMap.set(row.id, row);
   }
 
-  const remoteMyClaims = claims.map((claim) => ({
+  return claims.map((claim) => ({
     ...claim,
     item: itemMap.get(claim.item_id) ?? null,
   }));
-
-  return [...localMyClaims, ...remoteMyClaims];
 }
 
 export async function fetchIncomingClaimsForAuthor(userId: string): Promise<ClaimWithItem[]> {
@@ -918,20 +1095,17 @@ export async function fetchIncomingClaimsForAuthor(userId: string): Promise<Clai
     itemMap.set(item.id, item);
   }
 
-  const localIncoming = previewClaims
-    .filter((claim) => itemMap.has(claim.item_id))
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .map((claim) => ({
-      ...claim,
-      item: itemMap.get(claim.item_id) ?? null,
-    }));
-
-  const remoteItemIds = myItems.filter((i) => !isLocalPreviewId(i.id)).map((i) => i.id);
-
-  if (!supabase || isLocalPreviewId(userId) || remoteItemIds.length === 0) {
-    return localIncoming;
+  if (!supabase || isDemoSessionActive() || isDemoUserId(userId)) {
+    return loadDemoClaims()
+      .filter((claim) => itemMap.has(claim.item_id))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .map((claim) => ({
+        ...claim,
+        item: itemMap.get(claim.item_id) ?? null,
+      }));
   }
 
+  const remoteItemIds = myItems.map((i) => i.id);
   const { data, error } = await supabase
     .from('lost_found_claims')
     .select('*')
@@ -939,14 +1113,11 @@ export async function fetchIncomingClaimsForAuthor(userId: string): Promise<Clai
     .order('created_at', { ascending: false });
 
   if (error) {
-    if (localIncoming.length > 0) return localIncoming;
-    throw error;
+    return [];
   }
 
-  const remoteIncoming = ((data ?? []) as LostFoundClaim[]).map((claim) => ({
+  return ((data ?? []) as LostFoundClaim[]).map((claim) => ({
     ...claim,
     item: itemMap.get(claim.item_id) ?? null,
   }));
-
-  return [...localIncoming, ...remoteIncoming];
 }

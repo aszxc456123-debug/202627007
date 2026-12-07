@@ -118,7 +118,7 @@ export function ItemFormModal({
     try {
       let finalPhotoUrl = previewUrl;
       if (selectedFile) {
-        finalPhotoUrl = await uploadItemPhoto(selectedFile, user.id, Boolean(user.isGuest));
+        finalPhotoUrl = await uploadItemPhoto(selectedFile, user.id);
       }
 
       if (isEdit && editingItem) {
@@ -135,22 +135,19 @@ export function ItemFormModal({
         });
         onSuccess(updated, true);
       } else {
-        const created = await createLostFoundItem(
-          {
-            author_id: user.id,
-            post_type: postType,
-            title: title.trim(),
-            category,
-            locations,
-            location_detail: locationDetail.trim(),
-            event_time: eventTime,
-            photo_url: finalPhotoUrl,
-            author_nickname: authorNickname.trim() || user.nickname,
-            storage_method: storageMethod.trim() || '직접 보관 중',
-            description: description.trim(),
-          },
-          Boolean(user.isGuest)
-        );
+        const created = await createLostFoundItem({
+          author_id: user.id,
+          post_type: postType,
+          title: title.trim(),
+          category,
+          locations,
+          location_detail: locationDetail.trim(),
+          event_time: eventTime,
+          photo_url: finalPhotoUrl,
+          author_nickname: authorNickname.trim() || user.nickname,
+          storage_method: storageMethod.trim() || '직접 보관 중',
+          description: description.trim(),
+        });
         onSuccess(created, false);
       }
     } catch (err) {

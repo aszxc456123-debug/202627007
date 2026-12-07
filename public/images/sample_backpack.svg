@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <defs>
+    <linearGradient id="turf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#dce8dc"/>
+      <stop offset="100%" stop-color="#c9dacb"/>
+    </linearGradient>
+    <linearGradient id="pack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#27272a"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+    <filter id="sh" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#09090b" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <rect width="400" height="300" fill="url(#turf)"/>
+  <!-- Bench slat lines -->
+  <rect x="0" y="216" width="400" height="84" fill="#d6cbbd"/>
+  <line x1="0" y1="216" x2="400" y2="216" stroke="#b8ab9a" stroke-width="2"/>
+  <line x1="0" y1="255" x2="400" y2="255" stroke="#b8ab9a" stroke-width="2"/>
+  <!-- Black Backpack -->
+  <g transform="translate(120, 44)" filter="url(#sh)">
+    <!-- Top handle -->
+    <path d="M58,16 C58,-2 102,-2 102,16" fill="none" stroke="#18181b" stroke-width="10" stroke-linecap="round"/>
+    <!-- Main body -->
+    <path d="M22,42 C22,16 138,16 138,42 L148,188 C148,200 138,208 124,208 L36,208 C22,208 12,200 12,188 Z" fill="url(#pack)"/>
+    <!-- Top flap seam -->
+    <path d="M22,64 C50,76 110,76 138,64" fill="none" stroke="#3f3f46" stroke-width="2"/>
+    <!-- Front pocket -->
+    <rect x="28" y="110" width="104" height="82" rx="14" fill="#27272a" stroke="#3f3f46" stroke-width="1.5"/>
+    <line x1="36" y1="126" x2="124" y2="126" stroke="#52525b" stroke-width="3" stroke-linecap="round"/>
+    <rect x="76" y="123" width="12" height="7" rx="2" fill="#94a3b8"/>
+    <!-- Side mesh bottle pocket hint -->
+    <rect x="139" y="136" width="12" height="50" rx="5" fill="#18181b" stroke="#3f3f46" stroke-width="1.5"/>
+    <!-- Brand patch -->
+    <rect x="64" y="84" width="32" height="14" rx="3" fill="#09090b" stroke="#52525b" stroke-width="1"/>
+  </g>
+</svg>

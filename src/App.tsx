@@ -11,7 +11,6 @@ import { RouteSearch } from './components/RouteSearch';
 import {
   fetchIncomingClaimsForAuthor,
   getInitialSessionUser,
-  signOutCampusUser,
   subscribeToAuthChanges,
 } from './lib/supabase';
 import type { CampusUser, LostFoundItem } from './types/lostFound';
@@ -121,28 +120,13 @@ export default function App() {
             <span className="text-lg font-extrabold tracking-tight text-slate-900">인하잇</span>
           </button>
 
-          {user.isGuest ? (
-            <button
-              type="button"
-              onClick={async () => {
-                await signOutCampusUser().catch(() => {});
-                setUser(null);
-                setSelectedItem(null);
-                setEditingItem(null);
-              }}
-              className="flex min-h-[38px] items-center rounded-xl bg-[#F1EFFD] px-3 text-xs font-bold text-[#5B46F6] hover:bg-[#E7E3FC] whitespace-nowrap"
-            >
-              로그인 · 인증
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => handleSelectTab('activity')}
-              className="flex min-h-[38px] items-center gap-2 rounded-xl px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
-            >
-              <span className="truncate max-w-[140px]">{user.nickname}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => handleSelectTab('activity')}
+            className="flex min-h-[38px] items-center gap-2 rounded-xl px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+          >
+            <span className="truncate max-w-[140px]">{user.nickname}</span>
+          </button>
         </div>
       </header>
 

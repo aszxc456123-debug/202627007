@@ -88,15 +88,12 @@ export function ItemDetailView({
     setErrorMsg(null);
     setSubmittingClaim(true);
     try {
-      const result = await submitLostFoundClaim(
-        {
-          item,
-          claimerId: user.id,
-          claimerNickname: user.nickname,
-          secretFeature: secretFeature.trim(),
-        },
-        Boolean(user.isGuest)
-      );
+      const result = await submitLostFoundClaim({
+        item,
+        claimerId: user.id,
+        claimerNickname: user.nickname,
+        secretFeature: secretFeature.trim(),
+      });
       setClaims((prev) => [result.claim, ...prev]);
       onItemUpdated(result.item);
       setSecretFeature('');
@@ -183,6 +180,16 @@ export function ItemDetailView({
               </span>
               <span aria-hidden="true">·</span>
               <span>{item.category}</span>
+              <span aria-hidden="true">·</span>
+              <span className={isReturned ? 'font-semibold text-emerald-700' : 'text-slate-700'}>
+                {isReturned ? '반환 완료' : '주인 찾는 중'}
+              </span>
+              {item.is_sample && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>샘플 데이터</span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">{formatRelativeTime(item.created_at)}</span>
               <span aria-hidden="true">·</span>

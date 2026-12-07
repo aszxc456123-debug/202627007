@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Compass, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import {
-  enterGuestBrowseSession,
   normalizeItcEmail,
   sendCampusOtp,
   signInWithCampusPassword,
@@ -64,17 +63,6 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     } catch (err) {
       const message = err instanceof Error ? err.message : '인증 처리 중 오류가 발생했습니다.';
       setErrorMsg(message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGuestBrowse = async () => {
-    setErrorMsg(null);
-    setLoading(true);
-    try {
-      const user = await enterGuestBrowseSession();
-      onAuthenticated(user);
     } finally {
       setLoading(false);
     }
@@ -205,10 +193,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     id="campus-password"
                     type="password"
                     required
-                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="6자 이상 입력"
+                    placeholder="비밀번호 또는 임의의 숫자 입력"
                     className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/70 pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5B46F6] focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -224,10 +211,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   id="campus-otp"
                   type="text"
                   inputMode="numeric"
+                  maxLength={6}
                   required
                   value={otpToken}
                   onChange={(e) => setOtpToken(e.target.value)}
-                  placeholder="인증번호 입력"
+                  placeholder="6자리 숫자 입력"
                   className="mt-1.5 h-12 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 text-sm tracking-widest text-slate-900 tabular-nums placeholder:tracking-normal placeholder:text-slate-400 focus:border-[#5B46F6] focus:bg-white focus:outline-none"
                 />
                 <button
@@ -278,20 +266,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             </button>
           </form>
 
-          <div className="mt-4 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              onClick={handleGuestBrowse}
-              disabled={loading}
-              className="flex h-11 w-full items-center justify-center rounded-xl border border-[#5B46F6]/30 bg-[#F1EFFD] px-4 text-xs font-semibold text-[#5B46F6] transition-colors hover:bg-[#E7E3FC] disabled:opacity-60"
-            >
-              로그인 없이 둘러보기
-            </button>
-          </div>
-
           <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
             <ShieldCheck size={14} className="text-[#5B46F6]" />
-            <span>@itc.ac.kr 학교 웹메일 인증 사용자만 게시글을 등록할 수 있어요</span>
+            <span>인하공전 재학생 인증 및 시연용 테스트 로그인을 지원합니다</span>
           </div>
         </div>
       </div>

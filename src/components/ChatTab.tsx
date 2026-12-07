@@ -59,15 +59,12 @@ export function ChatTab({
     if (!selectedThread?.item || !followUpText.trim()) return;
     setSending(true);
     try {
-      const result = await submitLostFoundClaim(
-        {
-          item: selectedThread.item,
-          claimerId: user.id,
-          claimerNickname: user.nickname,
-          secretFeature: followUpText.trim(),
-        },
-        Boolean(user.isGuest)
-      );
+      const result = await submitLostFoundClaim({
+        item: selectedThread.item,
+        claimerId: user.id,
+        claimerNickname: user.nickname,
+        secretFeature: followUpText.trim(),
+      });
       setFollowUpText('');
       onToast('추가 확인 메시지를 전송했습니다.');
       await loadThreads();

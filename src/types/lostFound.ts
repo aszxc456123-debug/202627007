@@ -22,6 +22,7 @@ export interface LostFoundItem {
   returned_at: string | null;
   created_at: string;
   updated_at: string;
+  is_sample?: boolean;
 }
 
 export interface LostFoundClaim {
@@ -41,8 +42,8 @@ export interface CampusUser {
   id: string;
   email: string;
   nickname: string;
+  isDemo?: boolean;
   isPreview?: boolean;
-  isGuest?: boolean;
 }
 
 export interface CampusBuildingInfo {
@@ -136,7 +137,7 @@ export const INHA_CAMPUS_FACILITIES: readonly CampusBuildingInfo[] = [
     label: '11호관 (종합실습관)',
     shortLabel: '11호관·실습',
     code: '11',
-    aliases: ['11호관', '종합실습관', '11호관 (종합실습관)', '11호관(종합실습관)'],
+    aliases: ['11호관', '종합실습관', '종합관', '실습실', '11호관 (종합실습관)', '11호관(종합실습관)'],
   },
   {
     id: '생활관',
@@ -150,7 +151,7 @@ export const INHA_CAMPUS_FACILITIES: readonly CampusBuildingInfo[] = [
     label: '동아리관',
     shortLabel: '동아리관',
     code: '14',
-    aliases: ['동아리관', '학생회관'],
+    aliases: ['동아리관', '학생회관', '학생식당'],
   },
   {
     id: '운동장',

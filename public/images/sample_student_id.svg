@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <defs>
+    <linearGradient id="desk" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f2efe9"/>
+      <stop offset="100%" stop-color="#e4dfd5"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f7f7fb"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#4834d4"/>
+      <stop offset="100%" stop-color="#5b46f6"/>
+    </linearGradient>
+    <filter id="sh" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#1e293b" flood-opacity="0.16"/>
+    </filter>
+  </defs>
+  <rect width="400" height="300" fill="url(#desk)"/>
+  <!-- Subtle lanyard strap -->
+  <path d="M170 0 C175 45, 192 65, 198 78 L206 78 C212 65, 228 45, 234 0" fill="none" stroke="#4834d4" stroke-width="14" stroke-linecap="round"/>
+  <path d="M170 0 C175 45, 192 65, 198 78" fill="none" stroke="#6c5ce7" stroke-width="3" stroke-dasharray="4 4"/>
+  <!-- Metal clasp -->
+  <rect x="190" y="68" width="20" height="14" rx="4" fill="#94a3b8"/>
+  <circle cx="200" cy="84" r="5" fill="#64748b"/>
+  <!-- Card holder -->
+  <g transform="translate(86, 86) rotate(-3 114 82)" filter="url(#sh)">
+    <rect x="0" y="0" width="228" height="150" rx="14" fill="url(#cardGrad)" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="0" y="0" width="228" height="36" rx="14" fill="url(#band)"/>
+    <rect x="0" y="20" width="228" height="16" fill="url(#band)"/>
+    <text x="16" y="23" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" letter-spacing="0.4">인하공업전문대학 학생증</text>
+    <text x="172" y="22" font-family="sans-serif" font-size="9" font-weight="600" fill="#ddd6fe">STUDENT ID</text>
+    <!-- Photo silhouette -->
+    <rect x="16" y="48" width="56" height="72" rx="6" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="1"/>
+    <circle cx="44" cy="73" r="13" fill="#94a3b8"/>
+    <path d="M23 114 C23 98, 65 98, 65 114" fill="#94a3b8"/>
+    <!-- Masked info lines -->
+    <text x="86" y="66" font-family="sans-serif" font-size="13" font-weight="700" fill="#0f172a">김 * 민</text>
+    <text x="86" y="85" font-family="sans-serif" font-size="10.5" font-weight="600" fill="#475569">컴퓨터시스템공학과</text>
+    <rect x="86" y="96" width="84" height="10" rx="3" fill="#e2e8f0"/>
+    <text x="86" y="122" font-family="monospace" font-size="10.5" font-weight="600" fill="#64748b">2024****</text>
+    <!-- IC Chip -->
+    <rect x="184" y="95" width="26" height="20" rx="3" fill="#eab308" opacity="0.8"/>
+    <line x1="184" y1="105" x2="210" y2="105" stroke="#a16207" stroke-width="1"/>
+    <line x1="197" y1="95" x2="197" y2="115" stroke="#a16207" stroke-width="1"/>
+    <rect x="16" y="132" width="196" height="6" rx="3" fill="#f1f5f9"/>
+  </g>
+</svg>

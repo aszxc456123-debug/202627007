@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CreditCard, Package, Smartphone, Wallet } from 'lucide-react';
 import { isSafeImageUrl } from '../lib/supabase';
 import type { ItemCategory } from '../types/lostFound';
@@ -32,6 +32,11 @@ export function ItemThumbnail({
   iconSize = 26,
 }: ItemThumbnailProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [photoUrl]);
+
   const canRenderImage = isSafeImageUrl(photoUrl) && !hasError;
 
   if (canRenderImage && photoUrl) {

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <defs>
+    <linearGradient id="table" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f1efe9"/>
+      <stop offset="100%" stop-color="#e0dbd0"/>
+    </linearGradient>
+    <linearGradient id="tumbler" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#27272a"/>
+      <stop offset="35%" stop-color="#3f3f46"/>
+      <stop offset="75%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </linearGradient>
+    <filter id="sh" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="6" dy="10" stdDeviation="8" flood-color="#09090b" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <rect width="400" height="300" fill="url(#table)"/>
+  <g transform="translate(152, 42)" filter="url(#sh)">
+    <!-- Handle / Cap top -->
+    <path d="M24,0 L72,0 C76,0 78,4 78,10 L18,10 C18,4 20,0 24,0 Z" fill="#18181b"/>
+    <rect x="12" y="10" width="72" height="22" rx="4" fill="#09090b"/>
+    <!-- Stainless ring -->
+    <rect x="14" y="32" width="68" height="7" fill="#cbd5e1"/>
+    <!-- Tumbler body -->
+    <path d="M12,39 L84,39 L78,205 C77,214 70,218 64,218 L32,218 C26,218 19,214 18,205 Z" fill="url(#tumbler)"/>
+    <!-- Subtle matte highlight -->
+    <rect x="26" y="45" width="10" height="162" rx="5" fill="#ffffff" opacity="0.08"/>
+    <!-- Minimalist emblem -->
+    <circle cx="48" cy="116" r="10" fill="none" stroke="#71717a" stroke-width="1.8"/>
+    <line x1="48" y1="106" x2="48" y2="126" stroke="#71717a" stroke-width="1.5"/>
+  </g>
+</svg>

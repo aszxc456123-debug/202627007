@@ -9,6 +9,7 @@ interface ItemCardProps {
 
 export function ItemCard({ item, onSelect }: ItemCardProps) {
   const isFound = item.post_type === 'found';
+  const isReturned = item.status === 'returned';
   const locationsText =
     item.locations && item.locations.length > 0
       ? Array.from(new Set(item.locations.map(getBuildingLabel))).join(', ')
@@ -30,12 +31,16 @@ export function ItemCard({ item, onSelect }: ItemCardProps) {
 
       <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
         <div>
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
             <span className={`font-semibold ${isFound ? 'text-[#5B46F6]' : 'text-rose-600'}`}>
               {isFound ? '주웠어요' : '잃어버렸어요'}
             </span>
             <span aria-hidden="true">·</span>
             <span className="truncate">{item.category}</span>
+            <span aria-hidden="true">·</span>
+            <span className={isReturned ? 'font-semibold text-emerald-700' : 'text-slate-600'}>
+              {isReturned ? '반환 완료' : '주인 찾는 중'}
+            </span>
             <span aria-hidden="true">·</span>
             <span className="shrink-0 tabular-nums">{formatRelativeTime(item.event_time)}</span>
           </div>
@@ -56,6 +61,7 @@ export function ItemCard({ item, onSelect }: ItemCardProps) {
         <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
           <span className="truncate">
             {item.author_nickname}
+            {item.is_sample ? ' · 샘플' : ''}
             {item.storage_method ? ` · ${item.storage_method}` : ''}
           </span>
           <span className="inline-flex shrink-0 items-center gap-1 font-medium text-slate-600 tabular-nums">

@@ -136,7 +136,10 @@ export function MyActivityTab({
               )}
               <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                 <ShieldCheck size={13} className="text-[#5B46F6]" />
-                <span>{user.email}</span>
+                <span>
+                  {user.email}
+                  {user.isDemo ? ' · 테스트 로그인' : ''}
+                </span>
               </div>
             </div>
           </div>
